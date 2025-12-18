@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>11415132專案 - 俄羅斯方塊</title>
+    <style>
+        :root {
+            --primary-color: #0070f3;
+            --background-color: #f8f8f8;
+            --text-color: #333;
+            --success-color: #28a745;
+            --attention-color: #dc3545;
+            --board-bg: #000;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--background-color);
+            color: var(--text-color);
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden; /* 防止捲動 */
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            max-width: 600px;
+            width: 90%;
+        }
+
+        /* 歡迎畫面與遊戲畫面切換 */
+        #welcome-screen { display: block; }
+        #game-screen { display: none; }
+
+        h1 { color: var(--primary-color); margin-bottom: 0.5em; }
+        p { margin-bottom: 20px; line-height: 1.6; }
+
+        .button {
+            display: inline-block;
+            padding: 10px 20px;
+            margin: 10px 5px;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        .button:hover { background-color: #005bb5; }
+        .btn-danger { background-color: var(--attention-color); }
+        .btn-danger:hover { background-color: #bd2130; }
+
+        /* 俄羅斯方塊專用樣式 */
+        .game-layout {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        canvas {
+            border: 2px solid #333;
+            background-color: var(--board-bg);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            display: block;
+        }
+
+        .score-board {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: var(--text-color);
+        }
+
+        .controls-hint {
+            font-size: 0.9em;
+            color: #666;
+            margin-top: 10px;
+            background: #eee;
+            padding: 10px;
+            border-radius: 6px;
+        }
+
+        /* 手機版控制按鈕 (僅在小螢幕顯示) */
+        .mobile-controls {
+            display: none; 
+            margin-top: 10px;
+            gap: 10px;
+        }
+        .control-btn {
+            width: 50px;
+            height: 50px;
+            font-size: 20px;
+            border-radius: 50%;
+            background: #ddd;
+            border: none;
+            cursor: pointer;
+        }
+        .control-btn:active { background: #bbb; }
+
+        @media (max-width: 600px) {
+            .mobile-controls { display: flex; justify-content: center; }
+            .container { padding: 20px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="welcome-screen" class="container">
+        <h1>🧱 俄羅斯方塊</h1>
+        <p>歡迎來到這個經典遊戲專案！<br>請使用鍵盤方向鍵或下方按鈕來移動方塊。</p>
+        <button id="startGameBtn" class="button">開始遊戲</button>
+        <footer><small style="display:block; margin-top:20px;">GitHub / Vercel</small></footer>
+    </div>
+
+    <div id="game-screen" class="container">
+        <div class="game-layout">
+            <div class="score-board">分數: <span id="score">0</span></div>
+            
+            <canvas id="tetris" width="240" height="400"></canvas>
+            
+            <div class="mobile-controls">
+                <button class="control-btn" onclick="playerMove(-1)">⬅️</button>
+                <button class="control-btn" onclick="playerRotate(1)">🔄</button>
+                <button class="control-btn" onclick="playerMove(1)">➡️</button>
+                <button class="control-btn" onclick="playerDrop()">⬇️</button>
+            </div>
+
+            <div class="controls-hint">
+                電腦版操作：<br>
+                ⬅️ ➡️ 移動 | ⬆️ 旋轉 | ⬇️ 加速
+            </div>
+
+            <button id="resetGameBtn" class="button btn-danger">重新開始</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 遊戲核心變數 ---
+        const canvas = document.getElementById('tetris');
+        const context = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        
+        // 放大倍率：每個方塊 20px
+        context.scale(20, 20);
+
+        // 方塊形狀定義
+        const pieces = 'ILJOTSZ';
+        const colors = [
+            null,
+            '#FF0D72', // T (Magenta)
+            '#0DC2FF', // O (Cyan)
+            '#0DFF72', // L (Green)
+            '#F538FF', // J (Purple - adjusted)
+            '#FF8E0D', // I (Orange)
+            '#FFE138', // S (Yellow)
+            '#3877FF', // Z (Blue)
+        ];
+
+        // 建立矩陣 (寬12, 高20)
+        function createMatrix(w, h) {
+            const matrix = [];
+            while (h--) {
+                matrix.push(new Array(w).fill(0));
+            }
+            return matrix;
+        }
+
+        // 建立方塊形狀
+        function createPiece(type) {
+            if (type === 'I') {
+                return [
+                    [0, 1, 0, 0],
+                    [0, 1, 0, 0],
+                    [0, 1, 0, 0],
+                    [0, 1, 0, 0],
+                ];
+            } else if (type === 'L') {
+                return [
+                    [0, 2, 0],
+                    [0, 2, 0],
+                    [0, 2, 2],
+                ];
+            } else if (type === 'J') {
+                return [
+                    [0, 3, 0],
+                    [0, 3, 0],
+                    [3, 3, 0],
+                ];
+            } else if (type === 'O') {
+                return [
+                    [4, 4],
+                    [4, 4],
+                ];
+            } else if (type === 'Z') {
+                return [
+                    [5, 5, 0],
+                    [0, 5, 5],
+                    [0, 0, 0],
+                ];
+            } else if (type === 'S') {
+                return [
+                    [0, 6, 6],
+                    [6, 6, 0],
+                    [0, 0, 0],
+                ];
+            } else if (type === 'T') {
+                return [
+                    [0, 7, 0],
+                    [7, 7, 7],
+                    [0, 0, 0],
+                ];
+            }
+        }
+
+        // 繪製方塊與場地
+        function draw() {
+            // 清空畫布
+            context.fillStyle = '#000';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+
+            drawMatrix(arena, {x: 0, y: 0});
+            drawMatrix(player.matrix, player.pos);
+        }
+
+        function drawMatrix(matrix, offset) {
+            matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        context.fillStyle = colors[value];
+                        context.fillRect(x + offset.x, y + offset.y, 1, 1);
+                        
+                        // 加一點邊框讓方塊更明顯
+                        context.lineWidth = 0.05;
+                        context.strokeStyle = 'white';
+                        context.strokeRect(x + offset.x, y + offset.y, 1, 1);
+                    }
+                });
+            });
+        }
+
+        // 消除連線
+        function arenaSweep() {
+            let rowCount = 1;
+            outer: for (let y = arena.length - 1; y > 0; --y) {
+                for (let x = 0; x < arena[y].length; ++x) {
+                    if (arena[y][x] === 0) {
+                        continue outer;
+                    }
+                }
+                const row = arena.splice(y, 1)[0].fill(0);
+                arena.unshift(row);
+                ++y;
+
+                player.score += rowCount * 10;
+                rowCount *= 2;
+            }
+        }
+
+        // 碰撞檢測
+        function collide(arena, player) {
+            const [m, o] = [player.matrix, player.pos];
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 &&
+                        (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // 合併方塊到場地
+        function merge(arena, player) {
+            player.matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        arena[y + player.pos.y][x + player.pos.x] = value;
+                    }
+                });
+            });
+        }
+
+        // 方塊旋轉
+        function rotate(matrix, dir) {
+            for (let y = 0; y < matrix.length; ++y) {
+                for (let x = 0; x < y; ++x) {
+                    [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+                }
+            }
+            if (dir > 0) {
+                matrix.forEach(row => row.reverse());
+            } else {
+                matrix.reverse();
+            }
+        }
+
+        // 玩家掉落邏輯
+        function playerDrop() {
+            player.pos.y++;
+            if (collide(arena, player)) {
+                player.pos.y--;
+                merge(arena, player);
+                playerReset();
+                arenaSweep();
+                updateScore();
+            }
+            dropCounter = 0;
+        }
+
+        // 玩家移動
+        function playerMove(dir) {
+            player.pos.x += dir;
+            if (collide(arena, player)) {
+                player.pos.x -= dir;
+            }
+        }
+
+        // 玩家重置 (生成新方塊或遊戲結束)
+        function playerReset() {
+            const piecesStr = 'ILJOTSZ';
+            player.matrix = createPiece(piecesStr[piecesStr.length * Math.random() | 0]);
+            player.pos.y = 0;
+            player.pos.x = (arena[0].length / 2 | 0) - (player.matrix[0].length / 2 | 0);
+
+            // 如果一出生就碰撞，遊戲結束
+            if (collide(arena, player)) {
+                arena.forEach(row => row.fill(0));
+                alert("遊戲結束！得分: " + player.score);
+                player.score = 0;
+                updateScore();
+            }
+        }
+
+        // 玩家旋轉
+        function playerRotate(dir) {
+            const pos = player.pos.x;
+            let offset = 1;
+            rotate(player.matrix, dir);
+            while (collide(arena, player)) {
+                player.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matrix[0].length) {
+                    rotate(player.matrix, -dir);
+                    player.pos.x = pos;
+                    return;
+                }
+            }
+        }
+
+        let dropCounter = 0;
+        let dropInterval = 1000;
+        let lastTime = 0;
+
+        // 遊戲主迴圈
+        function update(time = 0) {
+            if (!isGameRunning) return;
+
+            const deltaTime = time - lastTime;
+            lastTime = time;
+
+            dropCounter += deltaTime;
+            if (dropCounter > dropInterval) {
+                playerDrop();
+            }
+
+            draw();
+            requestAnimationFrame(update);
+        }
+
+        function updateScore() {
+            scoreElement.innerText = player.score;
+        }
+
+        // --- 狀態管理與介面控制 ---
+        const arena = createMatrix(12, 20);
+        const player = {
+            pos: {x: 0, y: 0},
+            matrix: null,
+            score: 0,
+        };
+
+        let isGameRunning = false;
+
+        const welcomeScreen = document.getElementById('welcome-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const startGameBtn = document.getElementById('startGameBtn');
+        const resetGameBtn = document.getElementById('resetGameBtn');
+
+        // 鍵盤監聽
+        document.addEventListener('keydown', event => {
+            if (!isGameRunning) return;
+            
+            if (event.keyCode === 37) { // Left
+                playerMove(-1);
+            } else if (event.keyCode === 39) { // Right
+                playerMove(1);
+            } else if (event.keyCode === 40) { // Down
+                playerDrop();
+            } else if (event.keyCode === 38) { // Up (Rotate)
+                playerRotate(1);
+            }
+        });
+
+        // 開始遊戲
+        startGameBtn.addEventListener('click', () => {
+            welcomeScreen.style.display = 'none';
+            gameScreen.style.display = 'block';
+            isGameRunning = true;
+            playerReset();
+            updateScore();
+            update();
+        });
+
+        // 重新開始
+        resetGameBtn.addEventListener('click', () => {
+            arena.forEach(row => row.fill(0)); // 清空場地
+            player.score = 0;
+            updateScore();
+            playerReset();
+        });
+
+    </script>
+</body>
+</html>
